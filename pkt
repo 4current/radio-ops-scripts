@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+log() { echo "[$(date +%H:%M:%S)] $*"; }
+
+PORT=thd74
+DEST=N4VEM-1
+
+log "attaching kiss"
+kiss attach
+
+log "calling axcall"
+sudo axcall -d "$PORT" "$DEST"
+
+log "detaching kiss"
+kiss detach
+

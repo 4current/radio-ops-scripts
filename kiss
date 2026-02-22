@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+set -euo pipefail
+log() { echo "[$(date +%H:%M:%S)] $*"; }
+
+PORT=thd74
+RFCOMM=/dev/rfcomm0
+
+case "${1:-}" in
+  attach)
+
+    # Ensure kernel module
+    if ! lsmod | grep -q '^ax25'; then
+      log "ax25 module not loaded; loading"
+      sudo modprobe ax25
+    fi
+
+    log "ensuring rfcomm binding"
+    bt bind
+
+    # Avoid duplicate kissattach
+    if pgrep -f "kissattach $RFCOMM $PORT" >/dev/null; then
+      log "kissattach already running"
+    else
+      log "starting kissattach"
+      sudo kissattach "$RFCOMM" "$PORT"
+    fi
+
+    # Let RFCOMM/SPP settle (D74 shows "Connected" here)
+    sleep 2
+
+    # log "configuring kissparms"
+    sudo kissparms -p "$PORT" -t 1000 -s 10 -r 255 -f n
+
+    # Tiny settle time after programming the TNC
+    sleep 1
+
+    # Sanity: show interface exists (doesn't block)
+    ip link show ax0 >/dev/null 2>&1 && log "ax0 is up" || log "warning: ax0 not visible (yet)"
+    ;;
+
+  detach)
+    log "stopping kissattach"
+    sudo pkill -f "kissattach $RFCOMM $PORT" || true
+    ;;
+
+  *)
+    echo "Usage: kiss {attach|detach}"
+    exit 2
+    ;;
+esac
+

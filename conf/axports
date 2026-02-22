@@ -1,0 +1,7 @@
+# /etc/ax25/axports
+#
+# The format of this file is:
+#
+# name callsign speed paclen window description
+#
+thd74 AE4OK-7 1200 255 7 Kenwood TH-D74 Packet TNC

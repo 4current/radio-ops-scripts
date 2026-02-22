@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+log() { echo "[$(date +%H:%M:%S)] $*"; }
+
+DEVICE=/dev/rfcomm0
+ADDR="80:6F:B0:73:E4:42"
+CH=2
+
+rfshow() {
+  sudo rfcomm show "$DEVICE" 2>/dev/null || true
+}
+
+is_bound() {
+  rfshow | grep -q '^rfcomm0:'
+}
+
+print_status() {
+  local s
+  s="$(rfshow)"
+  if [[ -n "$s" ]]; then
+    echo "$s"
+  else
+    echo "(not bound)"
+  fi
+}
+
+case "${1:-}" in
+  bind)
+    log "bind $DEVICE -> $ADDR ch $CH"
+
+    if is_bound; then
+      log "already bound: $(print_status)"
+      exit 0
+    fi
+
+    # Release stale mapping if any (idempotent)
+    sudo rfcomm release "$DEVICE" >/dev/null 2>&1 || true
+
+    # Bind; treat 'Address already in use' as success
+    out="$(sudo rfcomm bind "$DEVICE" "$ADDR" "$CH" 2>&1 || true)"
+    if echo "$out" | grep -qi "Can't create device: Address already in use"; then
+      log "already in use; treating as bound"
+    elif [[ -n "$out" ]]; then
+      # rfcomm sometimes prints informational text; don't treat all output as failure
+      # But if it's a real error, surface it.
+      if echo "$out" | grep -qi "Can't create device"; then
+        log "bind failed: $out"
+        exit 1
+      fi
+    fi
+
+    log "status: $(print_status)"
+    ;;
+
+  rel|release)
+    log "release $DEVICE"
+    out="$(sudo rfcomm release "$DEVICE" 2>&1 || true)"
+
+    if echo "$out" | grep -qi "No such device"; then
+      log "already released"
+      exit 0
+    fi
+
+    # If anything else was printed, show it but don't fail unless it looks fatal
+    if [[ -n "$out" ]] && echo "$out" | grep -qi "Can't release device"; then
+      log "release failed: $out"
+      exit 1
+    fi
+
+    log "status: $(print_status)"
+    ;;
+
+  status)
+    print_status
+    ;;
+
+  poke)
+    # Optional: try to provoke an RFCOMM session briefly.
+    # This can help confirm the HT is on, but may fail if HT is off.
+    # It will not "always work" because the D74 may only connect when KISS is opened.
+    log "poke: attempting short rfcomm connect (not a test of HT readiness)"
+    # kill any existing rfcomm connect process
+    sudo pkill -f "rfcomm connect $DEVICE" >/dev/null 2>&1 || true
+
+    # Run for up to 5 seconds then stop
+    ( sudo timeout 5 rfcomm connect "$DEVICE" "$ADDR" "$CH" >/dev/null 2>&1 || true )
+    log "status: $(print_status)"
+    ;;
+
+  *)
+    echo "Usage: bt {bind|rel|status|poke}"
+    exit 2
+    ;;
+esac
+
